@@ -55,10 +55,17 @@
     "font-family:Sora,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-weight:300;",
     "color:var(--ink);opacity:0;transition:opacity .25s ease}",
     ".backdrop.open{opacity:1}",
-    ".dialog{position:relative;width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow-y:auto;background:var(--card);",
+    ".dialog{position:relative;width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-ms-overflow-style:none;background:var(--card);",
     "border-radius:20px;box-shadow:0 1px 0 var(--rule),0 40px 80px -30px rgba(6,14,19,.65);transform:translateY(10px) scale(.98);",
     "transition:transform .35s cubic-bezier(.2,.8,.2,1)}",
     ".backdrop.open .dialog{transform:none}",
+    ".dialog::-webkit-scrollbar{display:none;width:0;height:0}",
+    // compact steps, added by fit() when the window is too short for the full layout
+    ".dialog.c1 .intro{display:none}.dialog.c1 h2{margin-bottom:8px}.dialog.c1 form{gap:7px}.dialog.c1 textarea{min-height:36px;height:36px}",
+    ".dialog.c1 .ny{height:46px}.dialog.c1 .ny-s{display:none}.dialog.c1 .ny-t{top:11px}.dialog.c1 .ny-c{height:12px}.dialog.c1 .close{top:6px;width:30px;height:30px}",
+    ".dialog.c2 .fine{display:none}.dialog.c2 form{gap:5px}.dialog.c2 label,.dialog.c2 legend{margin-bottom:2px;font-size:12px}",
+    ".dialog.c2 input,.dialog.c2 select,.dialog.c2 textarea{padding:6px 10px}.dialog.c2 textarea{min-height:32px;height:32px;resize:none}",
+    ".dialog.c2 .choices{padding:3px}.dialog.c2 .choice span{padding:5px 6px}.dialog.c2 .submit{min-height:38px;padding:8px 14px}.dialog.c2 .body{padding-top:8px;padding-bottom:10px}",
     // the snowy New Year header
     ".ny{position:relative;height:66px;overflow:hidden;border-radius:20px 20px 0 0;color:#E6EEF2;",
     "background:radial-gradient(60% 120% at 85% 0%,rgba(47,211,176,.32),transparent 60%),radial-gradient(50% 120% at 8% 100%,rgba(255,90,54,.28),transparent 60%),#0E1E28}",
@@ -115,8 +122,6 @@
     ".body{padding:10px 14px 12px}h2{font-size:18px}.intro{font-size:13px;margin-bottom:10px}",
     "input,select,textarea{font-size:16px;padding:7px 9px}", // 16px stops phones zooming in on tap
     ".row{gap:8px}.choice span{font-size:13px;padding:7px 2px}form{gap:8px}}",
-    // short screens: drop the intro line so the form still fits without scrolling
-    "@media (max-height:620px){.intro{display:none}h2{margin-bottom:8px}form{gap:7px}textarea{min-height:38px;height:38px}.ny{height:50px}.ny-s{display:none}}",
     "@media (prefers-reduced-motion:reduce){.backdrop,.dialog{transition:none}.ny b{animation:none}}"
   ].join("");
 
@@ -170,6 +175,7 @@
     '</form>';
 
   var host, root, backdrop, dialog, lastFocus, isOpen = false;
+  var tried = false; // becomes true once the visitor presses the Request button
 
   function build() {
     if (host) return;
@@ -201,11 +207,33 @@
     backdrop.addEventListener("keydown", onKey);
     var radios = backdrop.querySelectorAll("input[name=planInterest]");
     for (var i = 0; i < radios.length; i++) radios[i].addEventListener("change", syncButton);
-    backdrop.querySelector("form").addEventListener("submit", onSubmit);
+    var form = backdrop.querySelector("form");
+    form.addEventListener("submit", onSubmit);
+    form.querySelector(".submit").addEventListener("click", function () { tried = true; });
+    // once errors are showing, clear each one as soon as its field is fixed
+    form.addEventListener("input", function () { if (tried) recheck(); });
+    form.addEventListener("change", function () { if (tried) recheck(); });
+    window.addEventListener("resize", function () { if (isOpen) fit(); });
     document.body.appendChild(host);
   }
 
   function $(sel) { return root.querySelector(sel); }
+
+  // ---- fit the whole pop-up in the window: compact it step by step, then scale it, never scroll ----
+  function fit() {
+    if (!dialog) return;
+    dialog.classList.remove("c1", "c2");
+    dialog.style.zoom = "";
+    var mobile = window.innerWidth <= 520;
+    var room = window.innerHeight - (mobile ? 0 : 32);
+    if (dialog.scrollHeight <= room) return;
+    dialog.classList.add("c1");
+    if (dialog.scrollHeight <= room) return;
+    dialog.classList.add("c2");
+    if (dialog.scrollHeight <= room) return;
+    var k = Math.max(0.6, Math.floor(room / dialog.scrollHeight * 100) / 100);
+    dialog.style.zoom = k;
+  }
 
   function syncButton() {
     var pilot = $("input[name=planInterest]:checked").value === "Free pilot";
@@ -238,6 +266,7 @@
     prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
     backdrop.style.display = "flex";
+    fit();
     // next frame so the fade-in runs
     requestAnimationFrame(function () { backdrop.classList.add("open"); });
     setTimeout(function () { var n = $("input[name=lookingFor]") || $(".close"); n && n.focus(); }, 30);
@@ -263,16 +292,28 @@
     if (input) input.setAttribute("aria-invalid", msg ? "true" : "false");
     if (input && input.tagName === "FIELDSET") input.classList.toggle("bad", !!msg);
   }
-  function validate(d) {
+  function validate(d, quiet) {
     var bad = [];
-    function check(id, ok, msg) { setErr(id, ok ? "" : msg); if (!ok) bad.push(id); }
+    function check(id, ok, msg) { if (!quiet) setErr(id, ok ? "" : msg); if (!ok) bad.push(id); }
     check("otl-need", d.lookingFor.length > 0, "Please choose what you\u2019re looking for.");
     check("otl-name", d.fullName.length > 0, "Please enter your name.");
     check("otl-email", EMAIL_RE.test(d.email), "Please enter a valid work email.");
     check("otl-company", d.company.length > 0, "Please enter your company.");
     check("otl-size", d.employeeCount.length > 0, "Please choose a team size.");
-    if (bad.length) (bad[0] === "otl-need" ? $("input[name=lookingFor]") : $("#" + bad[0])).focus();
+    if (bad.length && !quiet) (bad[0] === "otl-need" ? $("input[name=lookingFor]") : $("#" + bad[0])).focus();
+    if (!quiet) fit();
     return bad.length === 0;
+  }
+  // after Request was pressed: update the error lines while the visitor types, without moving focus
+  function recheck() {
+    var d = collect($("form"));
+    var map = [["otl-need", d.lookingFor.length > 0, "Please choose what you\u2019re looking for."],
+      ["otl-name", d.fullName.length > 0, "Please enter your name."],
+      ["otl-email", EMAIL_RE.test(d.email), "Please enter a valid work email."],
+      ["otl-company", d.company.length > 0, "Please enter your company."],
+      ["otl-size", d.employeeCount.length > 0, "Please choose a team size."]];
+    map.forEach(function (m) { if (m[1]) setErr(m[0], ""); });
+    fit();
   }
   // maps the API's 400 response field names (FullName, Email, ...) to our inputs
   var SERVER_FIELDS = { lookingfor: "otl-need", fullname: "otl-name", email: "otl-email", company: "otl-company", employeecount: "otl-size" };
@@ -295,6 +336,11 @@
     var form = e.currentTarget, button = $(".submit"), status = $(".status");
     var d = collect(form);
     status.textContent = "";
+    // Enter pressed in a field before the Request button was ever pressed: send if complete, otherwise
+    // stay quiet (no red errors until the visitor presses Request)
+    var pressed = tried || (e.submitter && e.submitter === button);
+    if (!pressed && !validate(d, true)) return;
+    if (pressed) tried = true;
     if (!validate(d)) return;
 
     var label = button.textContent;
@@ -322,6 +368,7 @@
             if (id) { setErr(id, [].concat(errs[k])[0] || "Please check this field."); any = true; }
           });
           status.textContent = any ? "Please check the highlighted fields." : "Please check your details and try again.";
+          fit();
         });
       }
       if (res.status === 429) { status.textContent = "Too many attempts. Please try again in a few minutes."; return; }
@@ -330,6 +377,7 @@
       status.textContent = "We couldn\u2019t reach our server. Please email sales@orgtraces.com instead.";
     }).then(function () {
       if (button.isConnected) { button.disabled = false; button.textContent = label; }
+      fit();
     });
   }
 
@@ -345,6 +393,7 @@
       (DEMO ? " (Demo: nothing was sent.)" : "");
     body.querySelector("button").addEventListener("click", close);
     body.querySelector("#otl-title").focus();
+    fit();
   }
 
   // ---- when it opens by itself: after a delay, or when the mouse heads for the tab bar ----
