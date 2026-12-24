@@ -224,15 +224,14 @@
     if (!dialog) return;
     dialog.classList.remove("c1", "c2");
     dialog.style.zoom = "";
-    var mobile = window.innerWidth <= 520;
-    var room = window.innerHeight - (mobile ? 0 : 32);
-    if (dialog.scrollHeight <= room) return;
+    // the dialog's own max-height is the room it has; it overflows when its content is taller
+    var over = function () { return dialog.scrollHeight > dialog.clientHeight + 1; };
+    if (!over()) return;
     dialog.classList.add("c1");
-    if (dialog.scrollHeight <= room) return;
+    if (!over()) return;
     dialog.classList.add("c2");
-    if (dialog.scrollHeight <= room) return;
-    var k = Math.max(0.6, Math.floor(room / dialog.scrollHeight * 100) / 100);
-    dialog.style.zoom = k;
+    // still too tall (a very short window): shrink the whole card a little at a time until it fits
+    for (var k = 0.98; over() && k >= 0.6; k -= 0.02) dialog.style.zoom = k.toFixed(2);
   }
 
   function syncButton() {
